@@ -3,7 +3,8 @@ import { languages, translate } from './i18n.js';
 const root = document.querySelector('#main');
 const languageSelect = document.querySelector('#language');
 const languageDialog = document.querySelector('#language-dialog');
-const pages = ['home', 'sound', 'breath', 'journal', 'practice', 'course'];
+const navigation = ['home', 'sound', 'breath', 'journal', 'practice'];
+const pages = [...navigation, 'course'];
 const locales = { ru: 'ru-RU', en: 'en-GB', ja: 'ja-JP', id: 'id-ID' };
 const moods = ['calm', 'tired', 'restless', 'bright'];
 const journalFields = ['thoughts', 'gratitude', 'intention'];
@@ -19,6 +20,9 @@ const icons = {
   journal: '<rect x="5" y="3" width="15" height="18" rx="2"/><path d="M9 3v18m3-12h5m-5 4h5"/>',
   practice: '<path d="M12 2c1 6 4 9 10 10-6 1-9 4-10 10-1-6-4-9-10-10 6-1 9-4 10-10z"/>',
   course: '<rect x="4" y="6" width="16" height="14" rx="2"/><path d="M8 3v6m8-6v6M4 11h16m-11 5h6"/>',
+  fullscreen: '<path d="M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5"/>',
+  collapse: '<path d="M4 9h5V4m11 5h-5V4M9 20v-5H4m11 5v-5h5"/>',
+  install: '<path d="M12 3v12m-4-4 4 4 4-4M5 15v5h14v-5"/>',
   arrow: '<path d="M4 12h15m-5-5 5 5-5 5"/>'
 };
 const icon = (name) => `<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[name]}</svg>`;
@@ -306,7 +310,7 @@ function practice() {
       ${['individual','group','weekly'].map((key) => `<article class="card"><h3>${t(key)}</h3><p>${t(key + 'Info')}</p>
         <div class="actions"><button class="secondary" data-session="${key}">${t('booking')}</button></div></article>`).join('')}
     </div></section>
-    <dialog id="session"><h2></h2><p>${t('bookingDemo')}</p><form method="dialog"><button class="secondary">${t('close')}</button></form></dialog>`;
+    <dialog id="session"><h2></h2><p>${t('bookingPreview')}</p><form method="dialog"><button class="secondary">${t('close')}</button></form></dialog>`;
   const form = root.querySelector('form');
   const result = root.querySelector('#result');
   function showPlan({ mood, goal, duration }) {
@@ -342,7 +346,7 @@ function practice() {
 }
 
 function course() {
-  root.innerHTML = heading('course', 'courseIntro') + '<section class="card" id="course-content"></section>';
+  root.innerHTML = heading('course', 'courseIntro') + action('practice','practice') + '<section class="card section" id="course-content"></section>';
   const content = root.querySelector('#course-content');
   const count = Math.max(0, Math.min(21, Number(read('course', 0)) || 0));
   const next = count + 1;
@@ -378,13 +382,15 @@ function render() {
   document.querySelectorAll('[data-text]').forEach((item) => item.textContent = t(item.dataset.text));
   document.querySelectorAll('[data-aria]').forEach((item) => item.setAttribute('aria-label', t(item.dataset.aria)));
   const route = page();
-  document.querySelector('#current').textContent = t(route);
   const today = new Date();
   const date = document.querySelector('#today');
   date.dateTime = dateKey().split('-').map((part) => part.padStart(2, '0')).join('-');
   date.textContent = dateLabel(today, { day: 'numeric', month: 'long', weekday: 'long' });
-  document.querySelector('#nav').innerHTML = pages.map((name) =>
-    `<a class="nav-link" href="#${name}" ${name === route ? 'aria-current="page"' : ''}>${icon(name)}${t(name)}</a>`).join('');
+  const current = route === 'course' ? 'practice' : route;
+  document.querySelector('#nav').innerHTML = navigation.map((name) =>
+    `<a class="nav-link" href="#${name}" ${name === current ? 'aria-current="page"' : ''}>
+      ${icon(name)}<span>${t(name)}</span></a>`).join('');
+  updateAppControls();
   views[route]();
   if (pendingFocus) {
     root.focus({ preventScroll: true });
@@ -398,6 +404,72 @@ function setLanguage(value) {
   write('language', value);
   render();
   if (draft) for (const [field, content] of draft) root.querySelector('form').elements[field].value = content;
+}
+const fullscreen = document.querySelector('#fullscreen');
+const install = document.querySelector('#install');
+const installDialog = document.querySelector('#install-dialog');
+const appStatus = document.querySelector('#app-status');
+const standalone = matchMedia('(display-mode: standalone)');
+let installPrompt;
+let installed = false;
+let immersive = false;
+
+function updateAppControls() {
+  const full = Boolean(document.fullscreenElement) || immersive;
+  const fullLabel = t(full ? 'exitFullscreen' : 'fullscreen');
+  fullscreen.innerHTML = icon(full ? 'collapse' : 'fullscreen');
+  fullscreen.setAttribute('aria-label', fullLabel);
+  fullscreen.setAttribute('aria-pressed', String(full));
+  fullscreen.title = fullLabel;
+  install.innerHTML = icon('install');
+  install.title = t('install');
+  install.setAttribute('aria-label', t('install'));
+  install.hidden = installed || standalone.matches || navigator.standalone === true;
+}
+
+fullscreen.onclick = async () => {
+  if (document.fullscreenElement) {
+    await document.exitFullscreen();
+  } else if (immersive) {
+    immersive = false;
+  } else if (document.fullscreenEnabled && document.documentElement.requestFullscreen) {
+    try { await document.documentElement.requestFullscreen(); }
+    catch { immersive = true; }
+  } else {
+    immersive = true;
+  }
+  document.documentElement.classList.toggle('immersive', immersive);
+  if (immersive) appStatus.textContent = t('immersiveStatus');
+  else appStatus.textContent = '';
+  updateAppControls();
+};
+document.addEventListener('fullscreenchange', updateAppControls);
+standalone.addEventListener('change', updateAppControls);
+window.addEventListener('beforeinstallprompt', (event) => {
+  event.preventDefault();
+  installPrompt = event;
+});
+window.addEventListener('appinstalled', () => {
+  installPrompt = undefined;
+  installed = true;
+  updateAppControls();
+});
+install.onclick = async () => {
+  if (installPrompt) {
+    const prompt = installPrompt;
+    installPrompt = undefined;
+    try { await prompt.prompt(); return; }
+    catch { /* Show the browser's manual installation steps below. */ }
+  }
+  const iOS = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  document.querySelector('#install-instructions').textContent = t(iOS ? 'installIOS' : 'installOther');
+  installDialog.showModal();
+};
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('./sw.js').catch(() => {
+    // All online functionality works independently of the offline cache.
+  });
 }
 document.querySelector('.skip').onclick = (event) => { event.preventDefault(); root.focus(); };
 languageSelect.onchange = () => setLanguage(languageSelect.value);
