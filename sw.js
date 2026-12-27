@@ -1,7 +1,7 @@
 const prefix = 'prosvet-shell-';
-const cacheName = prefix + '1';
+const cacheName = prefix + '2';
 const files = [
-  './', './index.html', './style.css', './app.js', './i18n.js', './manifest.webmanifest',
+  './', './index.html', './style.css', './app.js', './sky.js', './assets/sky.jpg', './i18n.js', './manifest.webmanifest',
   './assets/bowl.jpg', './assets/mark.svg', './assets/icon-192.png', './assets/icon-512.png',
   './assets/icon-maskable-512.png', './assets/apple-touch-icon.png'
 ];

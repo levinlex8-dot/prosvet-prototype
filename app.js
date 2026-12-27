@@ -1,10 +1,11 @@
+import { drawSky, localDay, progress, recordPractice, skyBanner } from './sky.js';
 import { languages, translate } from './i18n.js';
 
 const root = document.querySelector('#main');
 const languageSelect = document.querySelector('#language');
 const languageDialog = document.querySelector('#language-dialog');
 const navigation = ['home', 'sound', 'breath', 'journal', 'practice'];
-const pages = [...navigation, 'course'];
+const pages = [...navigation, 'course', 'sky'];
 const locales = { ru: 'ru-RU', en: 'en-GB', ja: 'ja-JP', id: 'id-ID' };
 const moods = ['calm', 'tired', 'restless', 'bright'];
 const journalFields = ['thoughts', 'gratitude', 'intention'];
@@ -51,17 +52,40 @@ const durationLabel = (value, unit) => new Intl.NumberFormat(locales[language ||
 }).format(value);
 const minutesLabel = (value) => durationLabel(value, 'minute');
 const page = () => pages.find((item) => location.hash.split('/')[0] === '#' + item) || 'home';
-const dateKey = () => {
-  const local = new Date();
-  return [local.getFullYear(), local.getMonth() + 1, local.getDate()].join('-');
-};
 const heading = (title, intro) => `<div class="page-heading"><h1>${t(title)}</h1><p>${t(intro)}</p></div>`;
 const action = (route, key, kind = 'secondary') => `<a class="${kind}" href="#${route}">${t(key)}</a>`;
 const selectOptions = (keys, blank = false) => (blank ? `<option value="">${t('choose')}</option>` : '') +
   keys.map((key) => `<option value="${key}">${t(key)}</option>`).join('');
 
+function courseState() {
+  const saved = read('course', 0);
+  if (Array.isArray(saved?.days)) return saved;
+  const legacy = Math.min(21, Math.max(0, Math.floor(Number(saved) || 0)));
+  return { legacy, days: [] };
+}
+
+function skyProgress() {
+  return progress(read('entries', []), courseState());
+}
+
+function showReward(points) {
+  const reward = root.querySelector('.reward');
+  if (points === null) {
+    reward.textContent = t('storageError');
+    return;
+  }
+  if (!points) {
+    reward.textContent = t('alreadyEarned');
+    return;
+  }
+  const total = skyProgress().total;
+  const completed = Math.floor(total / 7) > Math.floor((total - points) / 7);
+  const title = completed ? t('newFigure') : t('newStars');
+  reward.innerHTML = `<a href="#sky"><strong>✦ +${points}</strong> ${title} <span>${t('sky')} →</span></a>`;
+}
+
 function home() {
-  const seen = read('messageDate', null) === dateKey();
+  const seen = read('messageDate', null) === localDay();
   const day = new Date();
   const dayIndex = Math.floor(Date.UTC(day.getFullYear(), day.getMonth(), day.getDate()) / 86400000);
   const message = t('messages')[dayIndex % t('messages').length];
@@ -73,6 +97,7 @@ function home() {
       <div class="hero-content"><p class="eyebrow">${t('space')}</p><h1>${t('hero')}</h1>
       <p>${t('heroCopy')}</p><a class="primary" href="#practice">${t('heroAction')} ${icon('arrow')}</a></div>
     </section>
+    ${skyBanner(t, skyProgress())}
     <div class="section home-grid">
       <section><h2>${t('explore')}</h2><div class="card-grid">${cards}</div></section>
       <section class="message">${iconBox('practice')}<h2>${t('message')}</h2>
@@ -81,7 +106,7 @@ function home() {
       <button id="reveal" class="secondary" type="button" ${seen ? 'hidden' : ''}>${t('reveal')}</button></section>
     </div>`;
   root.querySelector('#reveal').onclick = () => {
-    write('messageDate', dateKey());
+    write('messageDate', localDay());
     const quote = root.querySelector('#daily-message');
     quote.textContent = message;
     quote.tabIndex = -1;
@@ -114,6 +139,7 @@ async function playSound(key, button) {
     await audioContext.resume();
     if (!button.isConnected) return;
     stopAudio();
+    root.querySelector('.reward').replaceChildren();
     const { partials, duration } = sounds[key];
     const start = audioContext.currentTime;
     const envelope = audioContext.createGain();
@@ -131,7 +157,10 @@ async function playSound(key, button) {
       oscillator.start(strike);
       return oscillator;
     });
-    const timeout = setTimeout(() => stopAudio(), duration * 1000);
+    const timeout = setTimeout(() => {
+      stopAudio();
+      showReward(recordPractice('sound', key));
+    }, duration * 1000);
     activeSound = { button, timeout, nodes, envelope };
     button.textContent = t('stop');
     button.setAttribute('aria-pressed', 'true');
@@ -146,7 +175,7 @@ function sound() {
     <div><h3>${t(key)}</h3><p>${t(key + 'Description')} · ${durationLabel(sounds[key].duration, 'second')}</p></div>
     <button class="secondary" data-sound="${key}" aria-pressed="false">${t('play')}</button>
     </article>`).join('');
-  root.innerHTML = heading('soundTitle', 'soundIntro') + tracks + `<p class="status" id="audio-status" role="status"></p>
+  root.innerHTML = heading('soundTitle', 'soundIntro') + tracks + `<div class="reward" role="status"></div><p class="status" id="audio-status" role="status"></p>
     <section class="section"><h2>${t('gift')}</h2><div class="card-grid">
     ${meditationCard('shortMeditation', 1)}${meditationCard('longMeditation', 5)}</div></section>`;
   for (const button of root.querySelectorAll('[data-sound]')) {
@@ -168,6 +197,7 @@ function breath() {
       </select></label>
       <p id="clock" aria-hidden="true"></p><div class="actions"><button id="toggle" class="primary">${t('start')}</button>
       <button id="reset" class="secondary" disabled>${t('reset')}</button></div>
+      <div class="reward" role="status"></div>
     </section>`;
   const phase = root.querySelector('.phase');
   const durationSelect = root.querySelector('#duration');
@@ -190,6 +220,7 @@ function breath() {
       started = undefined;
       previous = total;
       label = t('complete');
+      showReward(recordPractice('breath', Number(durationSelect.value)));
       toggle.textContent = t('start');
       durationSelect.disabled = false;
     } else if (started !== undefined || elapsed) {
@@ -215,6 +246,7 @@ function breath() {
         ], { duration: 10000, iterations: Infinity });
         orbitAnimation.currentTime = previous % 10000;
       }
+      root.querySelector('.reward').replaceChildren();
       started = performance.now();
       tick = setInterval(refresh, 90);
       durationSelect.disabled = true;
@@ -229,6 +261,7 @@ function breath() {
     started = undefined;
     previous = 0;
     durationSelect.disabled = false;
+    root.querySelector('.reward').replaceChildren();
     reset.disabled = true;
     toggle.textContent = t('start');
     refresh();
@@ -244,6 +277,7 @@ function journal() {
       <div class="settings-grid journal-fields">${journalFields.map((key) => `<label>${t(key)}<textarea name="${key}" maxlength="1600"></textarea></label>`).join('')}</div>
       <div class="actions"><button class="primary">${t('save')}</button></div>
       <p class="status" role="status"></p>
+      <div class="reward" role="status"></div>
     </form>
     <section class="section"><h2>${t('entries')}</h2><div id="entries"></div></section>`;
   const form = root.querySelector('form');
@@ -279,10 +313,15 @@ function journal() {
     const data = Object.fromEntries([...new FormData(form)].map(([key, value]) => [key, value.trim()]));
     const status = form.querySelector('.status');
     if (!Object.values(data).some(Boolean)) { status.textContent = t('noEntry'); return; }
-    const items = [...read('entries', []), { ...data, date: new Date().toISOString() }];
+    const now = new Date();
+    const day = localDay(now);
+    const entries = read('entries', []);
+    const earned = entries.some(entry => (entry.day || localDay(new Date(entry.date))) === day);
+    const items = [...entries, { ...data, date: now.toISOString(), day }];
     if (!write('entries', items)) { status.textContent = t('storageError'); return; }
     form.reset();
     status.textContent = t('saved');
+    showReward(earned ? 0 : 1);
     showEntries();
   };
   showEntries();
@@ -290,7 +329,7 @@ function journal() {
 
 function practice() {
   const prior = read('practice', {});
-  const selected = prior.date === dateKey() && moods.includes(prior.mood) &&
+  const selected = prior.date === localDay() && moods.includes(prior.mood) &&
     ['attention', 'rest', 'reflect'].includes(prior.goal) && [1,3,5].includes(prior.duration);
   root.innerHTML = heading('practiceTitle','practiceIntro') + `
     <form class="card">
@@ -332,7 +371,7 @@ function practice() {
     event.preventDefault();
     const data = Object.fromEntries(new FormData(form));
     data.duration = Number(data.duration);
-    data.date = dateKey();
+    data.date = localDay();
     write('practice', data);
     showPlan(data);
   };
@@ -348,7 +387,8 @@ function practice() {
 function course() {
   root.innerHTML = heading('course', 'courseIntro') + action('practice','practice') + '<section class="card section" id="course-content"></section>';
   const content = root.querySelector('#course-content');
-  const count = Math.max(0, Math.min(21, Number(read('course', 0)) || 0));
+  const state = courseState();
+  const count = state.legacy + state.days.length;
   const next = count + 1;
   const phase = Math.floor(count / 7);
   const completed = count === 21;
@@ -360,19 +400,30 @@ function course() {
     <div><progress class="progress" max="21" value="${count}" aria-label="${t('completedDays')}"></progress>
     <p>${t('completedDays')} · ${count}/21</p></div>
     ${completed ? '' : `<div class="actions">${action('breath','breath')}<button class="primary" id="finish">${t('finishDay')}</button></div>
-    <p class="status" role="status"></p>`}`;
+    <p class="status" role="status"></p>`}
+    <div class="reward" role="status"></div>`;
   if (!completed) content.querySelector('#finish').onclick = () => {
-    if (!write('course', next)) {
+    const latest = courseState();
+    if (latest.legacy + latest.days.length !== count) {
+      course();
+      return;
+    }
+    if (!write('course', { legacy: state.legacy, days: [...state.days, localDay()] })) {
       content.querySelector('.status').textContent = t('storageError');
       return;
     }
     course();
+    showReward(1);
     root.querySelector('#course-content h2').tabIndex = -1;
     root.querySelector('#course-content h2').focus();
   };
 }
 
-const views = {home, sound, breath, journal, practice, course};
+function sky() {
+  drawSky(root, t, dateLabel, skyProgress());
+}
+
+const views = {home, sound, breath, journal, practice, course, sky};
 function render() {
   stopAudio();
   clearInterval(tick);
@@ -384,9 +435,9 @@ function render() {
   const route = page();
   const today = new Date();
   const date = document.querySelector('#today');
-  date.dateTime = dateKey().split('-').map((part) => part.padStart(2, '0')).join('-');
+  date.dateTime = localDay().split('-').map((part) => part.padStart(2, '0')).join('-');
   date.textContent = dateLabel(today, { day: 'numeric', month: 'long', weekday: 'long' });
-  const current = route === 'course' ? 'practice' : route;
+  const current = { course: 'practice', sky: 'home' }[route] || route;
   document.querySelector('#nav').innerHTML = navigation.map((name) =>
     `<a class="nav-link" href="#${name}" ${name === current ? 'aria-current="page"' : ''}>
       ${icon(name)}<span>${t(name)}</span></a>`).join('');
@@ -475,6 +526,14 @@ document.querySelector('.skip').onclick = (event) => { event.preventDefault(); r
 languageSelect.onchange = () => setLanguage(languageSelect.value);
 languageDialog.addEventListener('close', () => {
   if (languages.includes(languageDialog.returnValue)) setLanguage(languageDialog.returnValue);
+});
+window.addEventListener('storage', (event) => {
+  if (event.key && !event.key.startsWith('prosvet.')) return;
+  if (page() === 'sky') sky();
+  if (page() === 'home') {
+    const banner = root.querySelector('.sky-banner');
+    if (banner) banner.outerHTML = skyBanner(t, skyProgress());
+  }
 });
 window.addEventListener('hashchange', () => { pendingFocus = true; render(); });
 if (!languages.includes(language)) language = null;
